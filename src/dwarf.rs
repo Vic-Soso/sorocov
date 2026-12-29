@@ -69,5 +69,7 @@ impl LineTable {
 /// match the same patterns as Unix ones (dependency filters, sorocov-web,
 /// lcov consumers).
 pub fn normalize_path(path: &str) -> String {
+    // `\\?\C:\...` paths come from tools that canonicalize on Windows.
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
     path.replace('\\', "/")
 }
