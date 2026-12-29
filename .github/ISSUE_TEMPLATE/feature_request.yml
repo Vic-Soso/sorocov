@@ -1,0 +1,39 @@
+name: Feature request
+description: A new output format, collection source, integration or instrumentation option
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      description: Which part of sorocov? See the module map in CONTRIBUTING.md.
+      options:
+        - "module:core — CLI, exit codes, configuration (src/main.rs, src/lib.rs)"
+        - "module:instrument — rewriting the WASM, probes and flushes (src/instrument.rs)"
+        - "module:lines — DWARF line mapping and the coverage map (src/dwarf.rs, src/map.rs)"
+        - "module:collect — getting counter events out of test runs and networks (src/host_patch/)"
+        - "module:report — summary, lcov and other output (src/report.rs)"
+        - "module:dx — docs, examples, CI, GitHub Action (docs/, examples/, action.yml, .github/)"
+        - "Not sure"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can't you measure or do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What sorocov should do
+    validations:
+      required: true
+  - type: checkboxes
+    id: conduct
+    attributes:
+      label: Code of Conduct
+      options:
+        - label: I agree to follow this project's [Code of Conduct](https://github.com/sorocov-labs/sorocov/blob/main/CODE_OF_CONDUCT.md).
+          required: true
