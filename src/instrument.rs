@@ -549,6 +549,28 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_host_import_with_the_wrong_type() {
+        let mut m = Module::default();
+        let ty = m.types.add(&[ValType::I32], &[ValType::I32]);
+        m.add_import_func("x", "1", ty);
+        let err = HostImports::find_or_add(&mut m)
+            .err()
+            .expect("a mistyped import must be refused");
+        let msg = err.to_string();
+        assert!(msg.contains("`x.1`"), "{msg}");
+        assert!(msg.contains("(i32) -> (i32)"), "{msg}");
+    }
+
+    #[test]
+    fn reuses_a_host_import_with_the_right_type() {
+        let mut m = Module::default();
+        let ty = m.types.add(&[ValType::I64, ValType::I64], &[ValType::I64]);
+        let (f, _) = m.add_import_func("x", "1", ty);
+        let imports = HostImports::find_or_add(&mut m).unwrap();
+        assert_eq!(imports.contract_event, f);
+    }
+
+    #[test]
     fn u32_val_puts_the_value_in_the_major_bits() {
         assert_eq!(u32_val(7), (7 << 32) | 4);
     }
