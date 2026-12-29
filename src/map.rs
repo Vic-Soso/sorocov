@@ -81,6 +81,25 @@ impl CoverageMap {
                 self.probes.len()
             ));
         }
+        for (i, p) in self.probes.iter().enumerate() {
+            if p.function as usize >= self.functions.len() {
+                return Err(format!(
+                    "probe {i} refers to function {}, but the map lists {}",
+                    p.function,
+                    self.functions.len()
+                ));
+            }
+            if let Some(&(f, _)) = p
+                .lines
+                .iter()
+                .find(|(f, _)| *f as usize >= self.files.len())
+            {
+                return Err(format!(
+                    "probe {i} refers to file {f}, but the map lists {}",
+                    self.files.len()
+                ));
+            }
+        }
         Ok(())
     }
 }
