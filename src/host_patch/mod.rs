@@ -122,7 +122,7 @@ pub fn prepare_patched_host(workspace: &Path, dir: &Path) -> Result<PathBuf> {
         .with_context(|| format!("reading {}/Cargo.lock", workspace.display()))?;
     let version = locked_host_version(&lock)?;
     let dest = dir.join(format!("soroban-env-host-{version}"));
-    let stamp = format!("sorocov {}\n", env!("CARGO_PKG_VERSION"));
+    let stamp = format!("sorocov {} (lints allowed)\n", env!("CARGO_PKG_VERSION"));
     if std::fs::read_to_string(dest.join(MARKER)).ok().as_deref() == Some(stamp.as_str()) {
         return Ok(dest);
     }
@@ -148,6 +148,11 @@ pub fn prepare_patched_host(workspace: &Path, dir: &Path) -> Result<PathBuf> {
     let file = dest.join("src/host/invocation_metering.rs");
     let patched = patch_source(&std::fs::read_to_string(&file)?)?;
     std::fs::write(&file, patched)?;
+    // Cargo caps lints for registry crates but not for path dependencies,
+    // so the copy would print the host's own warnings on every build.
+    let lib = dest.join("src/lib.rs");
+    let source = std::fs::read_to_string(&lib)?;
+    std::fs::write(&lib, format!("#![allow(warnings)]\n{source}"))?;
     std::fs::write(dest.join(MARKER), stamp)?;
     Ok(dest)
 }
