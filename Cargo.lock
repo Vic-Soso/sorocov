@@ -506,6 +506,7 @@ dependencies = [
  "clap",
  "gimli",
  "hex",
+ "rustc-demangle",
  "serde",
  "serde_json",
  "sha2",
