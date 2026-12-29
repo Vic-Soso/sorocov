@@ -32,6 +32,9 @@ use crate::{
 /// Event topic that marks a sorocov counter event.
 pub const TOPIC: &str = "sorocov";
 
+/// Name (and export name) of the function that reports the counters.
+pub const FLUSH: &str = "__sorocov_flush";
+
 /// Host functions sorocov calls, as `(module, name)` from soroban-env's
 /// `env.json`. These names are part of the protocol and don't change.
 const VEC_NEW: (&str, &str) = ("v", "_");
@@ -68,7 +71,7 @@ pub fn instrument(original: &[u8], opts: &Options) -> Result<Instrumented> {
         .generate_dwarf(false)
         .generate_producers_section(false);
     let mut module = config.parse(original).context("parsing the WASM module")?;
-    if module.exports.iter().any(|e| e.name == "__sorocov_flush") {
+    if module.exports.iter().any(|e| e.name == FLUSH) {
         bail!("this WASM file is already instrumented");
     }
     strip_debug_sections(&mut module);
@@ -117,7 +120,7 @@ pub fn instrument(original: &[u8], opts: &Options) -> Result<Instrumented> {
         insert_flushes(func, func.entry_block(), flush, &imports, opts.flush);
     }
     wrap_exports(&mut module, flush, &originals);
-    module.exports.add("__sorocov_flush", flush);
+    module.exports.add(FLUSH, flush);
 
     // Turn instruction offsets into source lines.
     let mut files: BTreeMap<String, u32> = BTreeMap::new();
@@ -450,7 +453,7 @@ fn build_flush(
     module_id: u32,
 ) -> FunctionId {
     let mut b = FunctionBuilder::new(&mut module.types, &[], &[]);
-    b.name("__sorocov_flush".into());
+    b.name(FLUSH.into());
     let topics = module.locals.add(ValType::I64);
     let data = module.locals.add(ValType::I64);
     {
