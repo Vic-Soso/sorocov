@@ -206,7 +206,12 @@ impl HostImports {
             if let Some(&f) = existing.get(&(mo.to_string(), na.to_string())) {
                 let ty = m.types.get(m.funcs.get(f).ty());
                 if ty.params() != params || ty.results() != [ValType::I64] {
-                    bail!("the module imports host function `{mo}.{na}` with an unexpected type");
+                    bail!(
+                        "the module imports host function `{mo}.{na}` as {}, but Soroban's is {}; \
+                         is this a Soroban contract?",
+                        signature(ty.params(), ty.results()),
+                        signature(params, &[ValType::I64])
+                    );
                 }
                 return Ok(f);
             }
@@ -227,6 +232,17 @@ impl HostImports {
             all,
         })
     }
+}
+
+/// `(i64, i64) -> i64`, for error messages.
+fn signature(params: &[ValType], results: &[ValType]) -> String {
+    let list = |ts: &[ValType]| {
+        ts.iter()
+            .map(|t| format!("{t:?}").to_lowercase())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!("({}) -> ({})", list(params), list(results))
 }
 
 #[derive(Default)]
