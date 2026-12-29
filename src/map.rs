@@ -135,3 +135,41 @@ impl std::str::FromStr for FlushMode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map() -> serde_json::Value {
+        serde_json::json!({
+            "sorocov": 1, "module_id": 1, "wasm_sha256": "", "words": 1, "flush": "exit",
+            "files": ["a.rs"], "functions": ["f"],
+            "probes": [{"function": 0, "lines": [[0, 3]]}]
+        })
+    }
+
+    fn load(v: serde_json::Value) -> Result<CoverageMap, String> {
+        serde_json::from_value(v).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn accepts_a_consistent_map() {
+        assert!(load(map()).is_ok());
+    }
+
+    #[test]
+    fn rejects_inconsistent_maps() {
+        let mut v = map();
+        v["probes"][0]["lines"][0][0] = 5.into();
+        assert!(load(v).unwrap_err().contains("file 5"));
+        let mut v = map();
+        v["probes"][0]["function"] = 2.into();
+        assert!(load(v).unwrap_err().contains("function 2"));
+        let mut v = map();
+        v["words"] = 3.into();
+        assert!(load(v).unwrap_err().contains("counter words"));
+        let mut v = map();
+        v["sorocov"] = 9.into();
+        assert!(load(v).unwrap_err().contains("version 9"));
+    }
+}
