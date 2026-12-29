@@ -191,12 +191,16 @@ fn strip_debug_sections(module: &mut Module) {
 }
 
 fn function_name(module: &Module, fid: FunctionId) -> String {
-    module
-        .funcs
-        .get(fid)
-        .name
-        .clone()
-        .unwrap_or_else(|| format!("func{}", fid.index()))
+    match &module.funcs.get(fid).name {
+        Some(raw) => readable_name(raw),
+        None => format!("func{}", fid.index()),
+    }
+}
+
+/// Demangles a Rust symbol without its hash suffix. Names that aren't
+/// mangled come back unchanged.
+fn readable_name(raw: &str) -> String {
+    format!("{:#}", rustc_demangle::demangle(raw))
 }
 
 struct HostImports {
