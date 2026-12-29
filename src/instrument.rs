@@ -148,6 +148,7 @@ pub fn instrument(original: &[u8], opts: &Options) -> Result<Instrumented> {
     }
 
     let wasm = module.emit_wasm();
+    validate_output(&wasm)?;
     Ok(Instrumented {
         wasm,
         map: CoverageMap {
@@ -161,6 +162,20 @@ pub fn instrument(original: &[u8], opts: &Options) -> Result<Instrumented> {
             probes: map_probes,
         },
     })
+}
+
+/// Checks the instrumented module with wasmparser, so a sorocov bug shows
+/// up here rather than as an obscure host error in a test. Soroban checks
+/// which WASM features a contract uses when it is uploaded.
+fn validate_output(wasm: &[u8]) -> Result<()> {
+    wasmparser::Validator::new()
+        .validate_all(wasm)
+        .map(|_| ())
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "sorocov produced an invalid module ({e}); please open an issue and attach the contract"
+            )
+        })
 }
 
 fn strip_debug_sections(module: &mut Module) {
