@@ -614,6 +614,15 @@ mod tests {
     }
 
     #[test]
+    fn demangles_rust_symbols_without_the_hash() {
+        assert_eq!(
+            readable_name("_ZN7counter7Counter9increment17h0123456789abcdefE"),
+            "counter::Counter::increment"
+        );
+        assert_eq!(readable_name("increment"), "increment");
+    }
+
+    #[test]
     fn u32_val_puts_the_value_in_the_major_bits() {
         assert_eq!(u32_val(7), (7 << 32) | 4);
     }
