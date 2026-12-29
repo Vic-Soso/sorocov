@@ -4,3 +4,4 @@
 pub mod dwarf;
 pub mod instrument;
 pub mod map;
+pub mod report;

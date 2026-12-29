@@ -1,0 +1,306 @@
+//! Reads counter events and turns them into line coverage.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    fmt::Write as _,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context as _, Result};
+use serde_json::Value;
+
+use crate::{instrument::TOPIC, map::CoverageMap};
+
+/// Counter words seen for one contract, OR-ed across every event.
+#[derive(Debug, Default, Clone)]
+pub struct Hits {
+    pub words: Vec<u32>,
+    pub events: usize,
+    pub failed_events: usize,
+}
+
+impl Hits {
+    pub fn merge(&mut self, words: &[u32], failed: bool) {
+        if self.words.len() < words.len() {
+            self.words.resize(words.len(), 0);
+        }
+        for (a, b) in self.words.iter_mut().zip(words) {
+            *a |= b;
+        }
+        self.events += 1;
+        if failed {
+            self.failed_events += 1;
+        }
+    }
+
+    pub fn probe_hit(&self, probe: usize) -> bool {
+        self.words
+            .get(probe / 32)
+            .is_some_and(|w| w & (1 << (probe % 32)) != 0)
+    }
+}
+
+/// Finds Soroban test snapshot files (`test_snapshots/**/*.json`) under
+/// `root`, skipping `target` directories.
+pub fn find_snapshots(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = e.file_name();
+            if p.is_dir() {
+                if name != "target" && name != ".git" && name != "node_modules" {
+                    stack.push(p);
+                }
+            } else if p.extension().is_some_and(|x| x == "json")
+                && p.components().any(|c| c.as_os_str() == "test_snapshots")
+            {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Collects counter events from snapshot (or event list) JSON files,
+/// keyed by module id.
+pub fn collect(files: &[PathBuf]) -> Result<HashMap<u32, Hits>> {
+    let mut hits: HashMap<u32, Hits> = HashMap::new();
+    for f in files {
+        let text =
+            std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
+        if f.extension().is_some_and(|x| x == "jsonl") {
+            // One `{"module_id", "words", "failed_call"}` object per line,
+            // written by the patched host during `sorocov test`.
+            for (n, line) in text
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| !l.trim().is_empty())
+            {
+                let v: Value = serde_json::from_str(line)
+                    .with_context(|| format!("parsing {} line {}", f.display(), n + 1))?;
+                if let Some((id, words, failed)) = parse_recorded(&v) {
+                    hits.entry(id).or_default().merge(&words, failed);
+                }
+            }
+            continue;
+        }
+        let json: Value =
+            serde_json::from_str(&text).with_context(|| format!("parsing {}", f.display()))?;
+        let events = json
+            .get("events")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for e in &events {
+            if let Some((module_id, words, failed)) = parse_event(e) {
+                hits.entry(module_id).or_default().merge(&words, failed);
+            }
+        }
+    }
+    Ok(hits)
+}
+
+/// Pulls `(module_id, words, failed_call)` out of one snapshot event, or
+/// `None` if it isn't a sorocov event.
+fn parse_event(e: &Value) -> Option<(u32, Vec<u32>, bool)> {
+    let failed = e
+        .get("failed_call")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let event = e.get("event").unwrap_or(e);
+    let body = event.get("body")?.get("v0")?;
+    let topics = body.get("topics")?.as_array()?;
+    if topics.len() != 2 || topics[0].get("symbol")?.as_str()? != TOPIC {
+        return None;
+    }
+    let module_id = topics[1].get("u32")?.as_u64()? as u32;
+    let words = body
+        .get("data")?
+        .get("vec")?
+        .as_array()?
+        .iter()
+        .map(|v| v.get("u32").and_then(Value::as_u64).map(|n| n as u32))
+        .collect::<Option<Vec<_>>>()?;
+    Some((module_id, words, failed))
+}
+
+fn parse_recorded(v: &Value) -> Option<(u32, Vec<u32>, bool)> {
+    let id = v.get("module_id")?.as_u64()? as u32;
+    let words = v
+        .get("words")?
+        .as_array()?
+        .iter()
+        .map(|w| w.as_u64().map(|n| n as u32))
+        .collect::<Option<Vec<_>>>()?;
+    Some((
+        id,
+        words,
+        v.get("failed_call")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    ))
+}
+
+/// Line coverage for one contract.
+pub struct LineCoverage {
+    /// file -> line -> covered
+    pub files: BTreeMap<String, BTreeMap<u32, bool>>,
+    /// function name -> (probes hit, probes total)
+    pub functions: BTreeMap<String, (usize, usize)>,
+}
+
+/// Paths that belong to dependencies or the Rust toolchain, which reports
+/// leave out unless `--all-files` is given.
+pub fn is_dependency(path: &str) -> bool {
+    path.contains("/.cargo/registry/")
+        || path.contains("/.cargo/git/")
+        || path.starts_with("/rustc/")
+        || path.contains("/.rustup/")
+        || path.contains("/rustlib/")
+}
+
+pub fn line_coverage(map: &CoverageMap, hits: &Hits, all_files: bool) -> LineCoverage {
+    let mut files: BTreeMap<String, BTreeMap<u32, bool>> = BTreeMap::new();
+    let mut functions: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut fn_has_own_lines: BTreeSet<u32> = BTreeSet::new();
+    for (i, p) in map.probes.iter().enumerate() {
+        let hit = hits.probe_hit(i);
+        let mut own = false;
+        for &(f, line) in &p.lines {
+            let path = &map.files[f as usize];
+            if !all_files && is_dependency(path) {
+                continue;
+            }
+            own = true;
+            let e = files
+                .entry(path.clone())
+                .or_default()
+                .entry(line)
+                .or_insert(false);
+            *e |= hit;
+        }
+        if own {
+            fn_has_own_lines.insert(p.function);
+            let e = functions
+                .entry(map.functions[p.function as usize].clone())
+                .or_insert((0, 0));
+            e.1 += 1;
+            if hit {
+                e.0 += 1;
+            }
+        }
+    }
+    LineCoverage { files, functions }
+}
+
+impl LineCoverage {
+    pub fn totals(&self) -> (usize, usize) {
+        let mut hit = 0;
+        let mut total = 0;
+        for lines in self.files.values() {
+            total += lines.len();
+            hit += lines.values().filter(|&&h| h).count();
+        }
+        (hit, total)
+    }
+
+    /// Writes an lcov tracefile (`TN`/`SF`/`DA`/`LF`/`LH` records).
+    pub fn to_lcov(&self) -> String {
+        let mut s = String::new();
+        for (file, lines) in &self.files {
+            let _ = writeln!(s, "TN:sorocov\nSF:{file}");
+            for (line, hit) in lines {
+                let _ = writeln!(s, "DA:{line},{}", u8::from(*hit));
+            }
+            let lh = lines.values().filter(|&&h| h).count();
+            let _ = writeln!(s, "LF:{}\nLH:{lh}\nend_of_record", lines.len());
+        }
+        s
+    }
+
+    pub fn summary(&self) -> String {
+        let mut s = String::new();
+        for (file, lines) in &self.files {
+            let hit = lines.values().filter(|&&h| h).count();
+            let missed: Vec<String> = compress(lines.iter().filter(|(_, h)| !**h).map(|(l, _)| *l));
+            let _ = writeln!(
+                s,
+                "{file}: {hit}/{} lines ({:.1}%)",
+                lines.len(),
+                pct(hit, lines.len())
+            );
+            if !missed.is_empty() {
+                let _ = writeln!(s, "  not covered: {}", missed.join(", "));
+            }
+        }
+        let (hit, total) = self.totals();
+        let _ = writeln!(s, "total: {hit}/{total} lines ({:.1}%)", pct(hit, total));
+        s
+    }
+}
+
+pub fn pct(hit: usize, total: usize) -> f64 {
+    if total == 0 {
+        100.0
+    } else {
+        hit as f64 * 100.0 / total as f64
+    }
+}
+
+/// Turns sorted line numbers into ranges such as `12-14, 20`.
+fn compress(lines: impl Iterator<Item = u32>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut run: Option<(u32, u32)> = None;
+    for l in lines {
+        run = match run {
+            Some((a, b)) if l == b + 1 => Some((a, l)),
+            Some((a, b)) => {
+                out.push(if a == b {
+                    a.to_string()
+                } else {
+                    format!("{a}-{b}")
+                });
+                Some((l, l))
+            }
+            None => Some((l, l)),
+        };
+    }
+    if let Some((a, b)) = run {
+        out.push(if a == b {
+            a.to_string()
+        } else {
+            format!("{a}-{b}")
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compress_makes_ranges() {
+        assert_eq!(
+            compress([1, 2, 3, 5, 7, 8].into_iter()),
+            ["1-3", "5", "7-8"]
+        );
+    }
+
+    #[test]
+    fn parses_a_snapshot_event() {
+        let e: Value = serde_json::json!({
+            "event": {"ext": "v0", "contract_id": "C", "type_": "contract",
+                "body": {"v0": {"topics": [{"symbol": "sorocov"}, {"u32": 7}],
+                    "data": {"vec": [{"u32": 5}, {"u32": 0}]}}}},
+            "failed_call": true
+        });
+        assert_eq!(parse_event(&e), Some((7, vec![5, 0], true)));
+    }
+}
