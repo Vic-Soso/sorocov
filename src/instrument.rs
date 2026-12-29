@@ -100,13 +100,14 @@ pub fn instrument(original: &[u8], opts: &Options) -> Result<Instrumented> {
         pending.push((fid, func.entry_block(), planned));
     }
     let probe_count = probes.probes.len();
-    for _ in 0..probe_count.div_ceil(32).max(1) {
-        words.push(module.globals.add_local(
-            ValType::I32,
-            true,
-            false,
-            ConstExpr::Value(Value::I32(0)),
-        ));
+    for i in 0..probe_count.div_ceil(32).max(1) {
+        let word =
+            module
+                .globals
+                .add_local(ValType::I32, true, false, ConstExpr::Value(Value::I32(0)));
+        // Shows up in `wasm-tools print`, which helps when debugging.
+        module.globals.get_mut(word).name = Some(format!("__sorocov_word_{i}"));
+        words.push(word);
     }
 
     let flush = build_flush(&mut module, &imports, &words, module_id);
