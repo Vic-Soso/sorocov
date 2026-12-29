@@ -67,6 +67,12 @@ impl CoverageMap {
     /// consistent, so a hand-edited or truncated map gives an error when
     /// it is loaded instead of a panic in the report.
     pub fn validate(&self) -> Result<(), String> {
+        if self.sorocov != MAP_VERSION {
+            return Err(format!(
+                "this is a version {} coverage map; this sorocov reads version {MAP_VERSION}",
+                self.sorocov
+            ));
+        }
         Ok(())
     }
 }
