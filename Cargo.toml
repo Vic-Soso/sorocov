@@ -1,0 +1,23 @@
+[package]
+name = "sorocov"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Line coverage for Soroban contracts, measured on the compiled WASM that tests actually run"
+license = "Apache-2.0"
+repository = "https://github.com/sorocov-labs/sorocov"
+keywords = ["soroban", "stellar", "coverage", "wasm", "lcov"]
+categories = ["development-tools::testing", "wasm"]
+exclude = ["examples/target"]
+
+[dependencies]
+addr2line = "0.27.1"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+gimli = "0.34.1"
+hex = "0.4.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+walrus = "0.29.1"
+wasmparser = "0.245"
