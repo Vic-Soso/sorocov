@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const MAP_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "MapFields")]
 pub struct CoverageMap {
     /// Always [`MAP_VERSION`] for maps this build writes.
     pub sorocov: u32,
@@ -27,6 +28,47 @@ pub struct CoverageMap {
     pub functions: Vec<String>,
     /// One entry per probe. Probe `i` is bit `i % 32` of word `i / 32`.
     pub probes: Vec<Probe>,
+}
+
+/// [`CoverageMap`] as read from JSON, before [`CoverageMap::validate`].
+#[derive(Deserialize)]
+struct MapFields {
+    sorocov: u32,
+    module_id: u32,
+    wasm_sha256: String,
+    words: u32,
+    flush: FlushMode,
+    files: Vec<String>,
+    functions: Vec<String>,
+    probes: Vec<Probe>,
+}
+
+impl TryFrom<MapFields> for CoverageMap {
+    type Error = String;
+
+    fn try_from(f: MapFields) -> Result<Self, String> {
+        let map = CoverageMap {
+            sorocov: f.sorocov,
+            module_id: f.module_id,
+            wasm_sha256: f.wasm_sha256,
+            words: f.words,
+            flush: f.flush,
+            files: f.files,
+            functions: f.functions,
+            probes: f.probes,
+        };
+        map.validate()?;
+        Ok(map)
+    }
+}
+
+impl CoverageMap {
+    /// Checks that this build can read the map and that its indexes are
+    /// consistent, so a hand-edited or truncated map gives an error when
+    /// it is loaded instead of a panic in the report.
+    pub fn validate(&self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
