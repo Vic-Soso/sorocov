@@ -1,0 +1,91 @@
+name: sorocov
+description: Line coverage for Soroban contracts, measured on the compiled WASM your tests run
+author: sorocov-labs
+branding:
+  icon: check-square
+  color: purple
+inputs:
+  contracts:
+    description: Contract packages to build with the `coverage` profile and instrument, one per line
+    required: true
+  test-args:
+    description: Arguments passed to `cargo test` after `--`, for example `-p my-contract-tests`
+    required: false
+    default: ""
+  working-directory:
+    description: The Cargo workspace that holds the contracts, the tests and Cargo.lock
+    required: false
+    default: "."
+  stellar-cli-version:
+    description: Value for STELLAR_CLI_VERSION, which soroban-sdk 30 requires to build a contract
+    required: false
+    default: "30.0.0"
+  lcov:
+    description: Where to write the lcov file, relative to the working directory
+    required: false
+    default: lcov.info
+  fail-under:
+    description: Fail when line coverage is below this percentage (empty to never fail)
+    required: false
+    default: ""
+outputs:
+  lcov:
+    description: Path to the lcov file
+    value: ${{ steps.report.outputs.lcov }}
+runs:
+  using: composite
+  steps:
+    - name: Install sorocov
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        cargo install --locked --quiet --root "$RUNNER_TEMP/sorocov" --path "$ACTION_PATH"
+        rustup target add wasm32v1-none
+    - name: Build and instrument contracts
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CONTRACTS: ${{ inputs.contracts }}
+        STELLAR_CLI_VERSION: ${{ inputs.stellar-cli-version }}
+      run: |
+        bin="$RUNNER_TEMP/sorocov/bin/sorocov"
+        : > "$RUNNER_TEMP/sorocov-maps"
+        while IFS= read -r pkg; do
+          pkg="${pkg//[[:space:]]/}"
+          [ -n "$pkg" ] || continue
+          cargo build --locked --profile coverage --target wasm32v1-none -p "$pkg"
+          wasm="target/wasm32v1-none/coverage/${pkg//-/_}.wasm"
+          "$bin" instrument "$wasm"
+          echo "$wasm.sorocov.json" >> "$RUNNER_TEMP/sorocov-maps"
+        done <<< "$CONTRACTS"
+    - name: Run tests with coverage recording
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        TEST_ARGS: ${{ inputs.test-args }}
+      run: |
+        read -r -a args <<< "$TEST_ARGS"
+        "$RUNNER_TEMP/sorocov/bin/sorocov" test -- "${args[@]}"
+    - name: Report
+      id: report
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        LCOV: ${{ inputs.lcov }}
+        FAIL_UNDER: ${{ inputs.fail-under }}
+      run: |
+        bin="$RUNNER_TEMP/sorocov/bin/sorocov"
+        maps=()
+        while IFS= read -r m; do maps+=(--map "$m"); done < "$RUNNER_TEMP/sorocov-maps"
+        "$bin" report "${maps[@]}" . target/sorocov/events.jsonl --format lcov -o "$LCOV"
+        echo "lcov=$LCOV" >> "$GITHUB_OUTPUT"
+        {
+          echo '### sorocov'
+          echo '```text'
+          "$bin" report "${maps[@]}" . target/sorocov/events.jsonl
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        extra=()
+        if [ -n "$FAIL_UNDER" ]; then extra=(--fail-under "$FAIL_UNDER"); fi
+        "$bin" report "${maps[@]}" . target/sorocov/events.jsonl "${extra[@]}"
