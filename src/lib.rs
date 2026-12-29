@@ -2,4 +2,5 @@
 //! WASM that tests actually run.
 
 pub mod dwarf;
+pub mod instrument;
 pub mod map;
