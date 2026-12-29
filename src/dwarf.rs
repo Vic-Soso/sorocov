@@ -61,6 +61,13 @@ impl LineTable {
         let ctx = self.ctx.as_ref()?;
         let addr = (offset as u64).checked_sub(self.code_start)?;
         let loc = ctx.find_location(addr).ok()??;
-        Some((Cow::Owned(loc.file?.to_string()), loc.line?))
+        Some((Cow::Owned(normalize_path(loc.file?)), loc.line?))
     }
+}
+
+/// Uses `/` as the separator, so paths from contracts built on Windows
+/// match the same patterns as Unix ones (dependency filters, sorocov-web,
+/// lcov consumers).
+pub fn normalize_path(path: &str) -> String {
+    path.replace('\\', "/")
 }
