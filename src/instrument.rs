@@ -592,6 +592,24 @@ mod tests {
     }
 
     #[test]
+    fn validation_accepts_a_valid_module() {
+        let mut m = Module::default();
+        let mut b = FunctionBuilder::new(&mut m.types, &[], &[]);
+        b.func_body().i32_const(1).drop();
+        let f = b.finish(vec![], &mut m.funcs);
+        m.exports.add("f", f);
+        assert!(validate_output(&m.emit_wasm()).is_ok());
+    }
+
+    #[test]
+    fn validation_rejects_a_broken_module() {
+        // A code section with one body and no function section.
+        let broken = [0, 97, 115, 109, 1, 0, 0, 0, 10, 4, 1, 2, 0, 11];
+        let err = validate_output(&broken).unwrap_err().to_string();
+        assert!(err.contains("invalid module"), "{err}");
+    }
+
+    #[test]
     fn u32_val_puts_the_value_in_the_major_bits() {
         assert_eq!(u32_val(7), (7 << 32) | 4);
     }
