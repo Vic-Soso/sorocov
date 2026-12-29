@@ -1,0 +1,6 @@
+[default.extend-words]
+soroban = "soroban"
+Soroban = "Soroban"
+
+[default.extend-identifiers]
+flate2 = "flate2"
