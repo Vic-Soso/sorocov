@@ -506,21 +506,23 @@ fn build_flush(
 /// Points each exported contract function at a wrapper that calls the
 /// original and then flushes.
 fn wrap_exports(module: &mut Module, flush: FunctionId, originals: &[FunctionId]) {
-    let targets: Vec<(walrus::ExportId, FunctionId)> = module
+    let targets: Vec<(walrus::ExportId, String, FunctionId)> = module
         .exports
         .iter()
         .filter_map(|e| match e.item {
-            ExportItem::Function(f) if originals.contains(&f) => Some((e.id(), f)),
+            ExportItem::Function(f) if originals.contains(&f) => Some((e.id(), e.name.clone(), f)),
             _ => None,
         })
         .collect();
     let mut wrappers: HashMap<FunctionId, FunctionId> = HashMap::new();
-    for (eid, f) in targets {
+    for (eid, export, f) in targets {
         let wrapper = *wrappers.entry(f).or_insert_with(|| {
             let ty = module.types.get(module.funcs.get(f).ty()).clone();
             let params: Vec<_> = ty.params().iter().map(|&t| module.locals.add(t)).collect();
             let results: Vec<_> = ty.results().iter().map(|&t| module.locals.add(t)).collect();
             let mut b = FunctionBuilder::new(&mut module.types, ty.params(), ty.results());
+            // Several exports can share a function; the first one names it.
+            b.name(format!("__sorocov_wrap_{export}"));
             {
                 let mut body = b.func_body();
                 for &p in &params {
