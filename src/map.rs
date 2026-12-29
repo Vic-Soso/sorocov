@@ -73,6 +73,14 @@ impl CoverageMap {
                 self.sorocov
             ));
         }
+        let need = self.probes.len().div_ceil(32).max(1);
+        if self.words as usize != need {
+            return Err(format!(
+                "the map says {} counter words, but its {} probes need {need}",
+                self.words,
+                self.probes.len()
+            ));
+        }
         Ok(())
     }
 }
