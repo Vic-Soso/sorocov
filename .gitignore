@@ -1,2 +1,5 @@
 target
 examples/target
+# Coverage runs rewrite these with sorocov events, so the example
+# keeps them out of git.
+examples/**/test_snapshots

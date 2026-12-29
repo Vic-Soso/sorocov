@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["counter", "counter-tests"]
+
+[workspace.dependencies]
+soroban-sdk = "30.1.0"
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+# The coverage build keeps DWARF line tables so sorocov can map counters
+# back to Rust lines, and turns optimization off so each line keeps its own
+# basic blocks (at opt-level "z" the optimizer merges similar branches,
+# such as two `return Err(..)` arms, and one test marks both covered).
+# sorocov strips the line tables from the WASM it writes.
+[profile.coverage]
+inherits = "release"
+opt-level = 0
+lto = false
+debug = "line-tables-only"
+strip = "none"
