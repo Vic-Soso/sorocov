@@ -73,7 +73,7 @@ pub fn instrument(original: &[u8], opts: &Options) -> Result<Instrumented> {
     }
     strip_debug_sections(&mut module);
 
-    let imports = HostImports::find_or_add(&mut module);
+    let imports = HostImports::find_or_add(&mut module)?;
     let originals: Vec<FunctionId> = module.funcs.iter_local().map(|(id, _)| id).collect();
 
     // Probe every basic block of the contract's own functions.
@@ -189,7 +189,7 @@ struct HostImports {
 }
 
 impl HostImports {
-    fn find_or_add(module: &mut Module) -> Self {
+    fn find_or_add(module: &mut Module) -> Result<Self> {
         let existing: HashMap<(String, String), FunctionId> = module
             .imports
             .iter()
@@ -199,26 +199,33 @@ impl HostImports {
             })
             .collect();
         let all = existing.values().copied().collect();
-        let get = |m: &mut Module, (mo, na): (&str, &str), params: &[ValType]| {
+        let get = |m: &mut Module,
+                   (mo, na): (&str, &str),
+                   params: &[ValType]|
+         -> Result<FunctionId> {
             if let Some(&f) = existing.get(&(mo.to_string(), na.to_string())) {
-                return f;
+                let ty = m.types.get(m.funcs.get(f).ty());
+                if ty.params() != params || ty.results() != [ValType::I64] {
+                    bail!("the module imports host function `{mo}.{na}` with an unexpected type");
+                }
+                return Ok(f);
             }
             let ty = m.types.add(params, &[ValType::I64]);
-            m.add_import_func(mo, na, ty).0
+            Ok(m.add_import_func(mo, na, ty).0)
         };
-        let vec_new = get(module, VEC_NEW, &[]);
-        let vec_push_back = get(module, VEC_PUSH_BACK, &[ValType::I64, ValType::I64]);
-        let contract_event = get(module, CONTRACT_EVENT, &[ValType::I64, ValType::I64]);
+        let vec_new = get(module, VEC_NEW, &[])?;
+        let vec_push_back = get(module, VEC_PUSH_BACK, &[ValType::I64, ValType::I64])?;
+        let contract_event = get(module, CONTRACT_EVENT, &[ValType::I64, ValType::I64])?;
         let fail_with_error = existing
             .get(&(FAIL_WITH_ERROR.0.into(), FAIL_WITH_ERROR.1.into()))
             .copied();
-        Self {
+        Ok(Self {
             vec_new,
             vec_push_back,
             contract_event,
             fail_with_error,
             all,
-        }
+        })
     }
 }
 
